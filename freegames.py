@@ -2,8 +2,7 @@
 import json, os, sys, urllib.request, urllib.parse
 from pathlib import Path
 
-WEBHOOK   = os.environ.get("DISCORD_WEBHOOK", "")  # required for main()
-# CheapShark covers Steam/GOG/Humble/Fanatical/etc. No key needed.
+WEBHOOK   = os.environ.get("DISCORD_WEBHOOK", "")
 STORES = {"1":"Steam","7":"GOG","8":"Origin","11":"Humble","13":"Uplay","15":"Fanatical","25":"Epic","27":"Gamesplanet","28":"GamersGate","30":"Blizzard"}
 SEEN_FILE = Path(__file__).with_name("seen.json")
 UA        = {"User-Agent": "freegames-notifier/1.0"}
@@ -27,10 +26,12 @@ def epic():
             continue
         slug = (g.get("catalogNs", {}).get("mappings") or [{}])[0].get("pageSlug") \
                or g.get("productSlug") or g.get("urlSlug") or ""
+        price = (((g.get("price") or {}).get("totalPrice") or {}).get("fmtPrice") or {}).get("originalPrice", "")
         out.append({
             "id":    f"epic:{g['id']}",
             "title": g["title"],
             "store": "Epic Games Store",
+            "price": price,
             "ends":  offers[0].get("endDate", ""),
             "url":   f"https://store.epicgames.com/en-US/p/{slug}" if slug else
                      "https://store.epicgames.com/en-US/free-games",
@@ -46,18 +47,21 @@ def cheapshark():
             if float(d.get("normalPrice", "0")) < 0.5: continue
         except ValueError: continue
         store = STORES.get(d.get("storeID", ""), f"store#{d.get('storeID','?')}")
+        np = d.get("normalPrice", "")
         out.append({
             "id":    f"cs:{d['storeID']}:{d.get('gameID') or d['dealID']}",
             "title": d.get("title", "(untitled)"),
             "store": store,
+            "price": f"${np}" if np else "",
             "ends":  "",
             "url":   f"https://www.cheapshark.com/redirect?dealID={d['dealID']}",
         })
     return out
 
 def notify(game):
-    end = f"\nEnds: `{game['ends']}`" if game["ends"] else ""
-    content = f"**Free on {game['store']}**\n[{game['title']}](<{game['url']}>){end}"
+    price = f"\nWas {game['price']} -> now **Free**" if game.get("price") else ""
+    end   = f"\nEnds: `{game['ends']}`" if game.get("ends") else ""
+    content = f"**Free on {game['store']}**\n[{game['title']}](<{game['url']}>){price}{end}"
     body = json.dumps({"content": content}).encode()
     req  = urllib.request.Request(WEBHOOK, data=body,
              headers={**UA, "Content-Type": "application/json"})
